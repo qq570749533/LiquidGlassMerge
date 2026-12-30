@@ -1,11 +1,13 @@
-Package: com.sini.liquidglassmerge
-Name: 液态玻璃合并
-Description: QuickPowerButton（无源码二进制）+ 电池胶囊液态玻璃 + 电源弹窗液态玻璃，合并为一个插件。
-Section: Tweaks
-Author: 一个人的冬季
-Maintainer: 一个人的冬季
+Package: com.sini.quickpowerbutton
+Name: QuickPowerButton(roothide)
+Description: 在锁屏界面手电筒与相机中间添加一个快捷按钮，点击后弹出电源选项；动作按钮文字改为黑色，关闭弹窗保留橙色，黑色字体
+Section: 越狱插件
+Author: SINI
+Maintainer: SINI
 Architecture: iphoneos-arm64e
-Version: 1.1
+Version: 0.0.1-40
 Depends: mobilesubstrate (>= 0.9.5000), firmware (>= 15.0)
-Conflicts: com.sini.qpbatteryglass, com.sini.vitpopupglass, com.sini.quickpowerbutton, com.sini921.quickpowerbutton
-Replaces: com.sini.qpbatteryglass, com.sini.vitpopupglass, com.sini.quickpowerbutton, com.sini921.quickpowerbutton
+Conflicts: com.sini.qpbatteryglass, com.sini.vitpopupglass, com.sini921.quickpowerbutton, com.sini.liquidglassmerge
+Replaces: com.sini.qpbatteryglass, com.sini.vitpopupglass, com.sini921.quickpowerbutton, com.sini.liquidglassmerge
+Icon: https://sini921.github.io/repo/sileodepiction/icon/quickpowerbutton.png
+Sileodepiction: https://sini921.github.io/repo/sileodepiction/quickpowerbutton/js.json
