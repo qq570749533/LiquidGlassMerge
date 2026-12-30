@@ -78,6 +78,8 @@ jobs:
           fi
           codesign -f -s - --digest-algorithm sha256 -i LiquidGlassMerge.dylib build_pkg/Library/MobileSubstrate/DynamicLibraries/LiquidGlassMerge.dylib
           cp LiquidGlassMerge.plist build_pkg/Library/MobileSubstrate/DynamicLibraries/
+          # QuickPowerButton 无源码二进制原样并入（设置页/默认偏好一并）
+          cp -R prebuilt/Library/. build_pkg/Library/
           lipo -info build_pkg/Library/MobileSubstrate/DynamicLibraries/LiquidGlassMerge.dylib
 
       - name: 组装 RootHide deb (免 brew/dpkg)
