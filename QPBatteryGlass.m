@@ -21,15 +21,11 @@
 #import <objc/runtime.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <stdlib.h>
+#import "LiquidGlassShared.h"
 
 #pragma mark - 外观参数（v0.0.3 基线）
 
-static const CGFloat kBlurRadius    = 5.0f;
-static const CGFloat kTintAlpha      = 0.12f;
 static const CGFloat kCapsuleRadius  = 25.0f;
-static const CGFloat kSpecularMin    = 0.22f;
-static const CGFloat kSpecularBoost  = 0.40f;
-static const CGFloat kBorderWidth    = 0.75f;
 static const CGFloat kMinWidth       = 20.0f;
 static const CGFloat kMinHeight      = 10.0f;
 
@@ -61,24 +57,6 @@ static BOOL EffectsOn(void) {
         gEffectsAt = now;
         return gEffectsCached;
     } @catch (id e) { return NO; }
-}
-
-static NSArray<UIWindow *> *AllWindows(void) {
-    NSMutableArray *a = [NSMutableArray array];
-    NSMutableSet *seen = [NSMutableSet set];
-    @try {
-        for (id scene in [UIApplication sharedApplication].connectedScenes) {
-            if ([scene respondsToSelector:@selector(windows)]) {
-                for (UIWindow *w in [scene performSelector:@selector(windows)]) {
-                    if (w && ![seen containsObject:w]) { [seen addObject:w]; [a addObject:w]; }
-                }
-            }
-        }
-        for (UIWindow *w in [UIApplication sharedApplication].windows) {
-            if (w && ![seen containsObject:w]) { [seen addObject:w]; [a addObject:w]; }
-        }
-    } @catch (id e) {}
-    return a;
 }
 
 #pragma mark - 视图定位
@@ -155,118 +133,13 @@ static void StripNativeEffect(UIVisualEffectView *vve, UIView *capsule) {
     } @catch (id e) {}
 }
 
-#pragma mark - 玻璃视图（CABackdropLayer + 高光描边）
-
-@interface QPGlassView : UIView {
-    CAGradientLayer *_specular;
-    CALayer         *_specularMask;
-    CAGradientLayer *_specularBoost;
-    CALayer         *_boostMask;
-}
-@end
-
-@implementation QPGlassView
-
-+ (Class)layerClass {
-    return NSClassFromString(@"CABackdropLayer") ?: [CALayer class];
-}
-
-- (instancetype)initWithFrame:(CGRect)frame {
-    self = [super initWithFrame:frame];
-    if (!self) return nil;
-    @try {
-        self.userInteractionEnabled = NO;
-        self.backgroundColor = [UIColor clearColor];
-        self.opaque = NO;
-        self.autoresizingMask = UIViewAutoresizingFlexibleWidth |
-                                UIViewAutoresizingFlexibleHeight;
-
-        CALayer *layer = self.layer;
-        [layer setValue:@NO  forKey:@"layerUsesCoreImageFilters"];
-        [layer setValue:@YES forKey:@"windowServerAware"];
-        [layer setValue:[NSString stringWithFormat:@"dylv.battglass.p%d.g%u",
-                         (int)getpid(), (unsigned)arc4random()] forKey:@"groupName"];
-        [layer setValue:@"dylv.liqlite.battglass" forKey:@"groupNamespace"];
-        [layer setValue:@YES forKey:@"ignoresScreenClip"];
-        [layer setValue:@1.0 forKey:@"scale"];
-
-        [self attachGaussian];
-        [self setupSpecular];
-    } @catch (NSException *e) {}
-    return self;
-}
-
-- (void)attachGaussian {
-    @try {
-        Class filterCls = NSClassFromString(@"CAFilter");
-        if (!filterCls) return;
-        id blur = nil;
-        if ([filterCls respondsToSelector:@selector(filterWithType:)])
-            blur = [filterCls performSelector:@selector(filterWithType:) withObject:@"gaussianBlur"];
-        if (!blur && [filterCls respondsToSelector:@selector(filterWithName:)])
-            blur = [filterCls performSelector:@selector(filterWithName:) withObject:@"gaussianBlur"];
-        if (!blur) return;
-        [blur setValue:@(kBlurRadius) forKey:@"inputRadius"];
-        [blur setValue:@YES forKey:@"inputNormalizeEdges"];
-        self.layer.filters = @[blur];
-    } @catch (NSException *e) {}
-}
-
-// 对角高光渐变层（-45°：右上 → 左下），可选 overlay 叠加。
-- (CAGradientLayer *)makeSpecularWithAlpha:(CGFloat)alpha overlay:(BOOL)overlay {
-    CAGradientLayer *g = [CAGradientLayer layer];
-    g.colors = @[(id)[UIColor colorWithWhite:1.0 alpha:alpha].CGColor,
-                 (id)[UIColor clearColor].CGColor,
-                 (id)[UIColor colorWithWhite:1.0 alpha:alpha].CGColor];
-    g.locations = @[@0.0, @0.5, @1.0];
-    g.startPoint = CGPointMake(0.8535, 0.1465);
-    g.endPoint   = CGPointMake(0.1465, 0.8535);
-    if (overlay) g.compositingFilter = @"overlayBlendMode";
-    return g;
-}
-
-- (void)setupSpecular {
-    @try {
-        _specular = [self makeSpecularWithAlpha:kSpecularMin overlay:NO];
-        _specularMask = [CALayer layer];
-        _specularMask.backgroundColor = [UIColor clearColor].CGColor;
-        _specularMask.borderColor = [UIColor blackColor].CGColor;
-        _specular.mask = _specularMask;
-        [self.layer addSublayer:_specular];
-
-        _specularBoost = [self makeSpecularWithAlpha:kSpecularBoost overlay:YES];
-        _boostMask = [CALayer layer];
-        _boostMask.backgroundColor = [UIColor clearColor].CGColor;
-        _boostMask.borderColor = [UIColor blackColor].CGColor;
-        _specularBoost.mask = _boostMask;
-        [self.layer addSublayer:_specularBoost];
-    } @catch (NSException *e) {}
-}
-
-- (void)layoutSubviews {
-    [super layoutSubviews];
-    @try {
-        [CATransaction begin];
-        [CATransaction setDisableActions:YES];
-        for (CALayer *g in @[_specular, _specularBoost]) g.frame = self.bounds;
-        for (CALayer *m in @[_specularMask, _boostMask]) {
-            m.frame = self.bounds;
-            m.cornerRadius = self.layer.cornerRadius;
-            m.borderWidth = kBorderWidth;
-        }
-        [CATransaction commit];
-    } @catch (id e) {}
-}
-
-@end
-
 #pragma mark - 注入
 
 static void SyncGlassFrame(UIView *capsule) {
     @try {
         CGRect f = CapsuleGlassFrame(capsule);
         if (!GeometryReady(f)) return;
-        QPGlassView *glass = objc_getAssociatedObject(capsule, &kGlassViewKey);
+        UIView *glass = objc_getAssociatedObject(capsule, &kGlassViewKey);
         UIView *tint = objc_getAssociatedObject(capsule, &kTintViewKey);
         if (glass && !CGRectEqualToRect(glass.frame, f)) glass.frame = f;
         if (tint && !CGRectEqualToRect(tint.frame, f)) tint.frame = f;
@@ -283,6 +156,15 @@ static void AttachGlass(UIView *capsule) {
             if (vve && (!stripped || [stripped pointerValue] != (const void *)vve)) {
                 StripNativeEffect(vve, capsule);
             }
+            // 快路：玻璃/tint frame 已与目标一致时直接返回，免 SyncGlassFrame
+            // 再遍历一遍子视图（布局热路径）；身份核对仍在上方每轮执行。
+            UIView *glass = objc_getAssociatedObject(capsule, &kGlassViewKey);
+            UIView *tint = objc_getAssociatedObject(capsule, &kTintViewKey);
+            CGRect f = vve ? vve.frame : capsule.bounds;
+            if (glass && tint && GeometryReady(f) &&
+                CGRectEqualToRect(glass.frame, f) && CGRectEqualToRect(tint.frame, f)) {
+                return;
+            }
             SyncGlassFrame(capsule);
             return;
         }
@@ -297,11 +179,12 @@ static void AttachGlass(UIView *capsule) {
         UIView *tint = [[UIView alloc] initWithFrame:frame];
         tint.autoresizingMask = UIViewAutoresizingFlexibleWidth |
                                 UIViewAutoresizingFlexibleHeight;
-        tint.backgroundColor = [UIColor colorWithWhite:1.0 alpha:kTintAlpha];
+        tint.backgroundColor = LGGlassTintColor();
         tint.layer.cornerRadius = kCapsuleRadius;
         tint.clipsToBounds = YES;
 
-        QPGlassView *glass = [[QPGlassView alloc] initWithFrame:frame];
+        LGSharedGlassView *glass = [[LGSharedGlassView alloc] initWithFrame:frame
+            groupPrefix:@"dylv.battglass" groupNamespace:@"dylv.liqlite.battglass"];
         glass.layer.cornerRadius = kCapsuleRadius;
         glass.layer.masksToBounds = YES;
 
@@ -361,7 +244,7 @@ static void DetachGlass(UIView *capsule) {
 static void ReconcileCapsules(void) {
     BOOL on = EffectsOn();
     @try {
-        for (UIWindow *w in AllWindows()) {
+        for (UIWindow *w in LGAllWindows()) {
             if (!w) continue;
             int budget = 2000;
             UIView *capsule = FindCapsule(w, &budget);
@@ -451,7 +334,7 @@ static void InstallHooks(int attempt) {
     }
 }
 
-__attribute__((constructor)) static void QPBatteryGlassInit(void) {
+void QPBatteryGlassInit(void) {
     @try {
         dispatch_async(dispatch_get_main_queue(), ^{
             @try {

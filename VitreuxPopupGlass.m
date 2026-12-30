@@ -11,16 +11,12 @@
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 #include <CoreFoundation/CoreFoundation.h>
+#import "LiquidGlassShared.h"
 
 #pragma mark - 外观参数（对齐电池胶囊定稿基线）
 
-static const CGFloat kBlurRadius      = 5.0f;
-static const CGFloat kTintAlpha       = 0.12f;
 static const CGFloat kCardRadius      = 24.0f;
 static const CGFloat kConfirmRadius   = 16.0f;
-static const CGFloat kSpecularMin     = 0.22f;
-static const CGFloat kSpecularBoost   = 0.40f;
-static const CGFloat kBorderWidth     = 0.75f;
 
 static const CGFloat kRowRadius       = 14.0f;
 static const CGFloat kConfirmBtnRadius = 20.0f;
@@ -63,30 +59,6 @@ static BOOL IsPopupRoot(UIViewController *rvc) {
         }
     } @catch (id e) {}
     return NO;
-}
-
-static NSArray<UIWindow *> *AllWindows(void) {
-    NSMutableArray *a = [NSMutableArray array];
-    @try {
-        UIApplication *app = [UIApplication sharedApplication];
-        for (id scene in app.connectedScenes) {
-            if ([scene respondsToSelector:@selector(windows)]) {
-                for (UIWindow *w in [scene performSelector:@selector(windows)]) {
-                    if (w) [a addObject:w];
-                }
-            }
-        }
-        [a addObjectsFromArray:app.windows];
-        if ([app respondsToSelector:@selector(_windows)]) {
-            NSArray *priv = [app performSelector:@selector(_windows)];
-            for (id w in priv) { if (w) [a addObject:w]; }
-        }
-    } @catch (id e) {}
-    NSMutableArray *out = [NSMutableArray arrayWithCapacity:a.count];
-    for (id w in a) { // 窗口数个位数，线性去重免 NSValue/NSSet 分配
-        if (![out containsObject:w]) [out addObject:w];
-    }
-    return out;
 }
 
 // 本体单例包装对象：CSQuickWindow.sharedWindow（类方法）。不遍历视图树。
@@ -155,117 +127,6 @@ static UIView *FindCard(UIView *v, int depth) {
     return nil;
 }
 
-#pragma mark - 玻璃视图（CABackdropLayer + 高光描边）
-
-@interface LGPopupGlassView : UIView {
-    CAGradientLayer *_specular;
-    CALayer         *_specularMask;
-    CAGradientLayer *_specularBoost;
-    CALayer         *_boostMask;
-}
-@end
-
-@implementation LGPopupGlassView
-
-+ (Class)layerClass {
-    static Class backdropCls = Nil;
-    if (!backdropCls) backdropCls = NSClassFromString(@"CABackdropLayer") ?: [CALayer class];
-    return backdropCls;
-}
-
-- (instancetype)initWithFrame:(CGRect)frame {
-    self = [super initWithFrame:frame];
-    if (!self) return nil;
-    @try {
-        self.userInteractionEnabled = NO;
-        self.backgroundColor = [UIColor clearColor];
-        self.opaque = NO;
-        self.autoresizingMask = UIViewAutoresizingFlexibleWidth |
-                                UIViewAutoresizingFlexibleHeight;
-
-        CALayer *layer = self.layer;
-        [layer setValue:@NO  forKey:@"layerUsesCoreImageFilters"];
-        [layer setValue:@YES forKey:@"windowServerAware"];
-        [layer setValue:[NSString stringWithFormat:@"dylv.popupglass.p%d.g%u",
-                         (int)getpid(), (unsigned)arc4random()] forKey:@"groupName"];
-        [layer setValue:@"dylv.liqlite.popupglass" forKey:@"groupNamespace"];
-        [layer setValue:@YES forKey:@"ignoresScreenClip"];
-        [layer setValue:@1.0 forKey:@"scale"];
-
-        [self attachGaussian];
-        [self setupSpecular];
-    } @catch (NSException *e) {}
-    return self;
-}
-
-- (void)attachGaussian {
-    @try {
-        static Class filterCls = Nil;
-        if (!filterCls) filterCls = NSClassFromString(@"CAFilter");
-        if (!filterCls) return;
-        id blur = nil;
-        if ([filterCls respondsToSelector:@selector(filterWithType:)])
-            blur = [filterCls performSelector:@selector(filterWithType:) withObject:@"gaussianBlur"];
-        if (!blur && [filterCls respondsToSelector:@selector(filterWithName:)])
-            blur = [filterCls performSelector:@selector(filterWithName:) withObject:@"gaussianBlur"];
-        if (!blur) return;
-        [blur setValue:@(kBlurRadius) forKey:@"inputRadius"];
-        [blur setValue:@YES forKey:@"inputNormalizeEdges"];
-        self.layer.filters = @[blur];
-    } @catch (NSException *e) {}
-}
-
-- (CAGradientLayer *)makeSpecularWithAlpha:(CGFloat)alpha overlay:(BOOL)overlay {
-    CAGradientLayer *g = [CAGradientLayer layer];
-    g.colors = @[(id)[UIColor colorWithWhite:1.0 alpha:alpha].CGColor,
-                 (id)[UIColor clearColor].CGColor,
-                 (id)[UIColor colorWithWhite:1.0 alpha:alpha].CGColor];
-    g.locations = @[@0.0, @0.5, @1.0];
-    g.startPoint = CGPointMake(0.8535, 0.1465);
-    g.endPoint   = CGPointMake(0.1465, 0.8535);
-    if (overlay) g.compositingFilter = @"overlayBlendMode";
-    return g;
-}
-
-- (void)setupSpecular {
-    @try {
-        _specular = [self makeSpecularWithAlpha:kSpecularMin overlay:NO];
-        _specularMask = [CALayer layer];
-        _specularMask.backgroundColor = [UIColor clearColor].CGColor;
-        _specularMask.borderColor = [UIColor blackColor].CGColor;
-        _specular.mask = _specularMask;
-        [self.layer addSublayer:_specular];
-
-        _specularBoost = [self makeSpecularWithAlpha:kSpecularBoost overlay:YES];
-        _boostMask = [CALayer layer];
-        _boostMask.backgroundColor = [UIColor clearColor].CGColor;
-        _boostMask.borderColor = [UIColor blackColor].CGColor;
-        _specularBoost.mask = _boostMask;
-        [self.layer addSublayer:_specularBoost];
-    } @catch (NSException *e) {}
-}
-
-- (void)layoutSubviews {
-    [super layoutSubviews];
-    @try {
-        CGRect b = self.bounds;
-        CGFloat radius = self.layer.cornerRadius;
-        [CATransaction begin];
-        [CATransaction setDisableActions:YES];
-        _specular.frame = b; // 直接赋值，免每次布局建两个数组
-        _specularBoost.frame = b;
-        _specularMask.frame = b;
-        _specularMask.cornerRadius = radius;
-        _specularMask.borderWidth = kBorderWidth;
-        _boostMask.frame = b;
-        _boostMask.cornerRadius = radius;
-        _boostMask.borderWidth = kBorderWidth;
-        [CATransaction commit];
-    } @catch (id e) {}
-}
-
-@end
-
 #pragma mark - 附着
 
 static BOOL IsLiveView(UIView *v) {
@@ -283,7 +144,7 @@ static BOOL IsLiveView(UIView *v) {
 static BOOL HasGlassLayer(UIView *v) {
     @try {
         for (UIView *s in v.subviews) {
-            if ([s class] == [LGPopupGlassView class]) return YES;
+            if ([s class] == [LGSharedGlassView class]) return YES;
         }
     } @catch (id e) {}
     return NO;
@@ -298,13 +159,12 @@ static BOOL AttachGlassTo(UIView *target, CGFloat radius) {
         UIView *tint = [[UIView alloc] initWithFrame:target.bounds];
         tint.autoresizingMask = UIViewAutoresizingFlexibleWidth |
                                 UIViewAutoresizingFlexibleHeight;
-        static UIColor *tintColor = nil;
-        if (!tintColor) tintColor = [[UIColor colorWithWhite:1.0 alpha:kTintAlpha] retain];
-        tint.backgroundColor = tintColor;
+        tint.backgroundColor = LGGlassTintColor();
         tint.layer.cornerRadius = radius;
         tint.clipsToBounds = YES;
 
-        LGPopupGlassView *glass = [[LGPopupGlassView alloc] initWithFrame:target.bounds];
+        LGSharedGlassView *glass = [[LGSharedGlassView alloc] initWithFrame:target.bounds
+            groupPrefix:@"dylv.popupglass" groupNamespace:@"dylv.liqlite.popupglass"];
         glass.layer.cornerRadius = radius;
         glass.layer.masksToBounds = YES;
 
@@ -339,7 +199,7 @@ static void AttachCapsule(UIView *row, CGFloat insetX, CGFloat insetY,
         }
         cap.backgroundColor = rowColor;
         cap.layer.cornerRadius = radius;
-        cap.layer.borderWidth = kBorderWidth;
+        cap.layer.borderWidth = kLGBorderWidth;
         cap.layer.borderColor = rowBorderColor.CGColor;
         cap.clipsToBounds = YES;
         cap.userInteractionEnabled = NO;
@@ -473,7 +333,7 @@ static void ScanPopups(void) {
     g_scanning = YES;
     @try {
         BOOL hit = NO;
-        NSArray *wins = AllWindows();
+        NSArray *wins = LGAllWindows();
         for (UIWindow *w in wins) {
             if (IsPopupRoot(w.rootViewController) && AttachPopupInWindow(w)) hit = YES;
         }
@@ -492,7 +352,7 @@ static void hookDidMoveToWindow(id self, SEL _cmd) {
 
 static NSTimer *g_fallback = nil;
 
-__attribute__((constructor)) static void PopupGlassInit(void) {
+void PopupGlassInit(void) {
     @try {
         Method m = class_getInstanceMethod([UIWindow class], @selector(didMoveToWindow));
         if (m) {
