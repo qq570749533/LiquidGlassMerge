@@ -1,6 +1,6 @@
 Package: com.sini.quickpowerbutton
 Name: QuickPowerButton(roothide)
-Description: 在锁屏界面手电筒与相机中间添加一个快捷按钮，点击后弹出电源选项；动作按钮文字改为黑色，关闭弹窗保留橙色，黑色字体
+Description: 电源弹窗液态玻璃
 Section: 越狱插件
 Author: SINI
 Maintainer: SINI
